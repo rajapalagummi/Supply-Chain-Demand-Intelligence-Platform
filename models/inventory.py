@@ -71,7 +71,7 @@ def run_inventory_optimization(df, model_results):
     print(f"  Avg safety stock: {item_stats['safety_stock'].mean():.2f} units")
     print(f"  Avg reorder point: {item_stats['reorder_point'].mean():.2f} units")
     print(f"  Avg EOQ: {item_stats['eoq'].mean():.2f} units")
-    print(f"  High risk items (>67% zero rate): {(item_stats['risk_tier'] == 'High Risk').sum()}")
+    print(f"  High risk pairs (top third by zero-sales rate, >= {item_stats['zero_rate'].quantile(2/3):.1%} zero days): {(item_stats['risk_tier'] == 'High Risk').sum()}")
 
     fig = px.scatter(item_stats, x="avg_daily_demand", y="safety_stock",
                      color="risk_tier", size="total_sales",

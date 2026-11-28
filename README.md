@@ -1,89 +1,59 @@
 # Supply Chain Demand Intelligence Platform
 
-> End-to-end supply chain analytics platform built on real M5 Walmart sales data — LightGBM walk-forward demand forecasting, SARIMAX baseline comparison, safety stock and EOQ inventory optimization, and SHAP-attributed feature importance across 565K rows of real retail transaction data.
+> Leak-free 28-day demand forecasting on real M5 Walmart sales: LightGBM against SARIMAX and a seasonal-naive baseline across 3 walk-forward folds, plus safety stock, reorder point and EOQ for 300 item-store pairs.
 
 ---
 
-## Problem Statement
+## Problem
 
-Retail supply chains lose margin through two failure modes: stockouts from under-forecasting demand, and excess inventory from over-forecasting. This platform builds a production-grade demand forecasting pipeline on real Walmart sales data, compares ML forecasting against statistical baselines, and translates forecasts into actionable inventory decisions (safety stock, reorder points, EOQ) per item-store combination.
+Retailers lose margin two ways: stockouts when demand is under-forecast and excess inventory when it is over-forecast. Most store-level demand is intermittent. In this sample 69% of item-days sell nothing, which makes forecasts hard to evaluate and easy to overstate.
 
----
+## Approach
 
-## Dataset
+**Why common approaches fall short.** Many demand-forecasting projects report a headline MAPE that the model could never achieve in production. Features built from yesterday's sales, or a flag for whether today sold anything, quietly hand the model part of the answer when the real task is to forecast four weeks ahead. Comparisons against statistical baselines are often run on different item sets or different horizons, and MAPE ignores zero-sales days entirely, so one metric can crown a winner that loses on the rest.
 
-**M5 Forecasting — Accuracy** (Kaggle, Walmart real sales data)
+**What this project set out to find.** The goal was a forecast evaluated the way it would be used: every feature only uses data available 28 days before the forecast date, every model is scored on the same item-store pairs and days, and results are reported on three metrics rather than one. The question was whether a global LightGBM model genuinely beats per-series SARIMAX under those conditions, and by how much, before turning demand statistics into inventory targets.
 
-| File | Description | Size |
-|---|---|---|
-| `sales_train_validation.csv` | 30,490 items × 1,913 days of real sales | 115MB |
-| `calendar.csv` | Date features, events, SNAP days | 102KB |
-| `sell_prices.csv` | Weekly item prices per store | 194MB |
+## Solution
 
-**Coverage:** 3 US states (CA, TX, WI) · 10 Walmart stores · 3 categories (FOODS, HOBBIES, HOUSEHOLD) · 7 departments · 3,049 unique items · Jan 2011 – Jun 2016
+- **Data** — M5 Forecasting (Kaggle): `sales_train_validation.csv`, `calendar.csv`, `sell_prices.csv`. Sample of 3 stores (CA_1, TX_1, WI_1) × the same 100 randomly sampled items = 300 item-store pairs, 557,400 rows from 2011-03-25 to 2016-04-24 after feature warm-up.
+- **Features (21)** — calendar (day of week, day of month, week of year, month, quarter), event and SNAP flags, sell price and price momentum, sales lags of 28, 35 and 42 days, 7- and 28-day rolling mean and standard deviation ending 28 days back, 28-day zero-sales rate ending 28 days back, and 4 encoded categoricals (category, department, store, state). A unit test changes the last 28 days of sales and asserts no feature moves.
+- **Walk-forward backtest** — 3 folds of 28 days ending 2016-04-24. In each fold LightGBM trains on data up to 28 days before the fold, early-stops on those 28 days, and forecasts the fold. SARIMAX(1,1,1)(0,1,1,7) is fit per pair on all history before the fold (300 fits per fold, run in parallel). Seasonal naive repeats the last observed week.
+- **Metrics** — MAPE on days with sales, RMSE and MAE on all days, for all three models on the same 25,200 test rows.
+- **Inventory** — per pair from historical daily demand: safety stock at a 95% service level with a 7-day lead time, reorder point, and EOQ with a $50 order cost and 25% annual holding cost on average price. Risk tiers split pairs into thirds by zero-sales rate.
+- **Tracking and UI** — MLflow logs every model's metrics; Streamlit shows the results and inventory table; Plotly writes interactive HTML charts.
 
----
+## Outcome
 
-## Key Results
+### Forecast accuracy (3 folds × 28 days × 300 pairs = 25,200 rows)
+
+| Model | MAPE (sales days) | RMSE (all days) | MAE (all days) |
+|---|---|---|---|
+| LightGBM | **56.92%** | 1.773 | 0.981 |
+| SARIMAX | 59.21% | **1.700** | **0.932** |
+| Seasonal naive | 82.64% | 2.176 | 1.098 |
+
+- LightGBM is 2.29pp better than SARIMAX on MAPE. SARIMAX is better on RMSE and MAE, which also count the zero-sales days.
+- The split holds in every fold: LightGBM has lower MAPE in all 3 folds (by 1.2 to 3.9pp) and SARIMAX has lower MAE in all 3.
+- Both models clearly beat the seasonal-naive baseline on all three metrics.
+- SHAP ranks the 28-day rolling mean first (mean |SHAP| 0.41), followed by the 28-day rolling standard deviation, 7-day rolling mean and day of week.
+- The original version of this project reported 58.67% MAPE and a 14.79pp lead over SARIMAX. That result came from a same-day zero-sales feature, short lags that read inside the forecast window, and a SARIMAX baseline scored on only the 20 highest-volume pairs. All three were fixed.
+
+### Inventory (300 pairs)
 
 | Metric | Value |
 |---|---|
-| Dataset rows | 565,500 |
-| Unique items (sample) | 100 |
-| Stores | 3 (CA_1, TX_1, WI_1) |
-| Zero sales rate | 69.4% |
-| LightGBM Validation MAPE | **58.67%** |
-| LightGBM RMSE | **1.3397** |
-| LightGBM MAE | **0.5583** |
-| SARIMAX Baseline MAPE | 73.45% |
-| MAPE Improvement over SARIMAX | **14.79pp** |
-| Avg Safety Stock | 5.58 units |
-| Avg Reorder Point | 11.90 units |
-| Avg EOQ | 184.80 units |
-| High Risk Items (>67% zero rate) | 100 |
-| Tests passing | 10/10 |
+| Average safety stock | 5.59 units |
+| Average reorder point | 11.92 units |
+| Average EOQ | 185.25 units |
+| High-risk pairs (top third, ≥ 82.5% zero-sales days) | 100 |
+| Zero-sales rate overall | 69.21% |
 
----
-
-## Architecture
-
-```
-M5 Walmart Sales Data (real, 30,490 items × 1,913 days)
-              │
-              ▼
-┌─────────────────────────────────────────┐
-│  Feature Engineering Pipeline           │
-│  Lag features (7, 14, 28 days)          │
-│  Rolling stats (7, 28 day windows)      │
-│  Calendar features, price momentum      │
-│  Event flags, SNAP indicators           │
-└───────────────┬─────────────────────────┘
-                │
-    ┌───────────┼───────────┐
-    ▼           ▼           ▼
-┌────────┐ ┌────────┐ ┌────────────────────┐
-│  EDA   │ │LightGBM│ │ Inventory          │
-│12+     │ │Walk-   │ │ Optimization       │
-│Plotly  │ │Forward │ │ Safety Stock       │
-│Charts  │ │Backtest│ │ EOQ · ROP          │
-└────────┘ └────┬───┘ └────────────────────┘
-                │
-                ▼
-┌───────────────────────────────────────────┐
-│  SARIMAX Baseline Comparison              │
-│  SHAP Feature Attribution                 │
-│  MLflow Experiment Tracking               │
-└───────────────────────────────────────────┘
-                │
-                ▼
-    Streamlit Dashboard + MLflow UI
-```
-
----
+Inventory targets use historical demand statistics, not the forecast.
 
 ## Visualizations
 
-### Daily Sales Trend — Real Walmart Data
+### Daily Sales Trend
 ![Daily Sales](images/eda_daily_sales_trend.png)
 
 ### Sales by Category
@@ -95,13 +65,13 @@ M5 Walmart Sales Data (real, 30,490 items × 1,913 days)
 ### Price Elasticity
 ![Price Elasticity](images/eda_price_elasticity.png)
 
-### Feature Correlation Matrix
-![Correlation](images/eda_correlation_matrix.png)
-
 ### Event Impact on Sales
 ![Event Impact](images/eda_event_impact.png)
 
-### Actual vs Predicted (Walk-Forward Backtest)
+### Model Comparison
+![Model Metrics](images/model_metrics.png)
+
+### Actual vs LightGBM, Final Fold
 ![Actual vs Predicted](images/model_actual_vs_predicted.png)
 
 ### SHAP Feature Importance
@@ -113,63 +83,61 @@ M5 Walmart Sales Data (real, 30,490 items × 1,913 days)
 ### Inventory Risk by Store
 ![Risk by Store](images/inventory_risk_by_store.png)
 
----
+## Architecture
 
-## Methodology
-
-**Feature Engineering:** 28-feature set including lag sales (7, 14, 28 days), rolling mean and std (7, 28 day windows), calendar features (day of week, month, quarter, week of year), event flags, SNAP benefit indicators, price momentum, and zero sales flags.
-
-**Walk-Forward Backtest:** LightGBM trained on all data up to T-28 days, validated on final 28 days. Early stopping on validation set. Compared against SARIMAX(1,1,1)(0,1,1,7) seasonal baseline across 20 top-selling items.
-
-**Inventory Optimization:**
-- Safety Stock: $SS = Z \cdot \sigma_d \cdot \sqrt{L}$ where Z=1.645 (95% service level), σ_d = demand std, L = lead time
-- Reorder Point: $ROP = \bar{d} \cdot L + SS$
-- EOQ: $EOQ = \sqrt{\frac{2DS}{H}}$ where D = annual demand, S = order cost, H = holding cost
-
-**SHAP Attribution:** TreeExplainer on LightGBM identifies top demand drivers — lag features, rolling means, and price signals dominate attribution.
-
----
+```mermaid
+flowchart LR
+    R[M5 raw CSVs<br/>sales · calendar · prices] --> S[Sample 3 stores × 100 items<br/>300 pairs]
+    S --> F[21 features<br/>all history ≥ 28 days back]
+    F --> E[EDA<br/>Plotly charts]
+    F --> B[Walk-forward backtest<br/>3 × 28-day folds]
+    B --> L[LightGBM<br/>global model]
+    B --> X[SARIMAX<br/>300 per-pair fits]
+    B --> N[Seasonal naive]
+    L --> M[MAPE · RMSE · MAE<br/>same 25,200 rows]
+    X --> M
+    N --> M
+    L --> SH[SHAP]
+    S --> I[Safety stock · ROP · EOQ<br/>risk tiers]
+    M --> O[(final_results.json)]
+    SH --> O
+    I --> O
+    M --> ML[MLflow]
+    O --> D[Streamlit dashboard]
+```
 
 ## Stack
 
 | Component | Technology |
 |---|---|
-| Data Processing | Pandas, NumPy, DuckDB |
-| Feature Engineering | Lag features, rolling windows, calendar encoding |
-| ML Forecasting | LightGBM (walk-forward backtest) |
-| Statistical Baseline | statsmodels SARIMAX |
-| Inventory Optimization | SciPy (safety stock, EOQ, ROP) |
+| Data processing | pandas, NumPy |
+| Forecasting | LightGBM, statsmodels SARIMAX, joblib |
+| Inventory | SciPy |
 | Explainability | SHAP TreeExplainer |
-| Experiment Tracking | MLflow |
-| Visualization | Plotly (interactive HTML + PNG) |
-| Dashboard | Streamlit |
-| CI/CD | GitHub Actions |
-
----
+| Tracking | MLflow |
+| Visualization | Plotly, Streamlit |
+| Testing | pytest (14 tests, including a leakage test) |
 
 ## Setup
 
+Download the M5 data from https://www.kaggle.com/competitions/m5-forecasting-accuracy/data and place `sales_train_validation.csv`, `calendar.csv` and `sell_prices.csv` in `data/raw/`.
+
 ```bash
-python3.12 -m venv venv
-source venv/bin/activate
+python3 -m venv ~/.venvs/supply-chain
+source ~/.venvs/supply-chain/bin/activate
 pip install -r requirements.txt
-
+python -m pytest tests -q
+export MLFLOW_ALLOW_FILE_STORE=true
 python main.py
-
 streamlit run dashboard/app.py
-
-pytest tests/ -v
 ```
 
-**Data:** Download from https://www.kaggle.com/competitions/m5-forecasting-accuracy/data
-Place `sales_train_validation.csv`, `calendar.csv`, `sell_prices.csv` in `data/raw/`
-
----
+The full run takes about 4 minutes on a 10-core laptop.
 
 ## References
 
-Makridakis, S. et al. (2022). M5 accuracy competition: Results, findings, and conclusions. *International Journal of Forecasting*.
+Makridakis, S., Spiliotis, E. & Assimakopoulos, V. (2022). M5 accuracy competition: Results, findings, and conclusions. *International Journal of Forecasting*, 38(4), 1346–1364.
 
-Chen, T. & Guestrin, C. (2016). XGBoost: A scalable tree boosting system. *KDD 2016*.
+Hyndman, R.J. & Koehler, A.B. (2006). Another look at measures of forecast accuracy. *International Journal of Forecasting*, 22(4), 679–688.
 
 Lundberg, S. & Lee, S.I. (2017). A unified approach to interpreting model predictions. *NeurIPS 2017*.

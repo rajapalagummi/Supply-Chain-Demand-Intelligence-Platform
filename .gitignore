@@ -7,3 +7,4 @@ mlruns.db
 .DS_Store
 data/raw/*.csv
 data/raw/*.zip
+run_log.txt

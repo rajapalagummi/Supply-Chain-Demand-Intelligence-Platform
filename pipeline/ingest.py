@@ -54,23 +54,22 @@ def add_features(df):
     df["weekofyear"] = df["date"].dt.isocalendar().week.astype(int)
     df["quarter"] = df["date"].dt.quarter
 
-    for lag in [7, 14, 28]:
-        df[f"lag_{lag}"] = df.groupby(["store_id", "item_id"])["sales"].shift(lag)
+    sales = df.groupby(["store_id", "item_id"])["sales"]
+    for lag in [28, 35, 42]:
+        df[f"lag_{lag}"] = sales.shift(lag)
 
     for window in [7, 28]:
-        df[f"rolling_mean_{window}"] = (
-            df.groupby(["store_id", "item_id"])["sales"]
-            .transform(lambda x: x.shift(1).rolling(window).mean())
-        )
-        df[f"rolling_std_{window}"] = (
-            df.groupby(["store_id", "item_id"])["sales"]
-            .transform(lambda x: x.shift(1).rolling(window).std())
-        )
+        df[f"rolling_mean_{window}"] = sales.transform(
+            lambda x: x.shift(FORECAST_HORIZON).rolling(window).mean())
+        df[f"rolling_std_{window}"] = sales.transform(
+            lambda x: x.shift(FORECAST_HORIZON).rolling(window).std())
 
     df["price_momentum"] = df.groupby(["store_id", "item_id"])["sell_price"].pct_change()
-    df["zero_sales_flag"] = (df["sales"] == 0).astype(int)
+    df["zero_rate_28"] = sales.transform(
+        lambda x: x.shift(FORECAST_HORIZON).eq(0).astype(float)
+        .where(x.shift(FORECAST_HORIZON).notna()).rolling(28).mean())
 
-    df = df.dropna(subset=["lag_28"]).reset_index(drop=True)
+    df = df.dropna(subset=["lag_42", "rolling_std_28", "zero_rate_28"]).reset_index(drop=True)
     return df
 
 

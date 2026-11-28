@@ -40,6 +40,8 @@ results = {
     "model_metrics": model_results["metrics"],
     "sarimax_mape": model_results["sarimax_mape"],
     "mape_improvement": model_results["mape_improvement"],
+    "model_comparison": model_results["baselines"],
+    "folds": model_results["folds"],
     "top_shap_features": dict(list(model_results["shap_importance"].items())[:10]),
     "inventory": {
         "avg_safety_stock": round(float(inventory_df["safety_stock"].mean()), 2),
@@ -57,13 +59,12 @@ print("=== FINAL NUMBERS ===")
 print("=" * 60)
 print(f"Dataset: {results['dataset']['total_rows']:,} rows | {results['dataset']['unique_items']} items | {results['dataset']['unique_stores']} stores")
 print(f"Zero sales rate: {results['dataset']['zero_sales_pct']}%")
-print(f"LightGBM MAPE: {results['model_metrics']['mape']}%")
-print(f"LightGBM RMSE: {results['model_metrics']['rmse']}")
-print(f"LightGBM MAE: {results['model_metrics']['mae']}")
-print(f"SARIMAX baseline MAPE: {results['sarimax_mape']}%")
+print(f"Backtest: {results['model_metrics']['n_folds']} folds x 28 days, {results['model_metrics']['n_pairs']} item-store pairs, {results['model_metrics']['n_test_rows']:,} test rows")
+for name, m in results["model_comparison"].items():
+    print(f"{name}: MAPE {m['mape']}% | RMSE {m['rmse']} | MAE {m['mae']}")
 print(f"MAPE improvement over SARIMAX: {results['mape_improvement']}pp")
 print(f"Avg safety stock: {results['inventory']['avg_safety_stock']} units")
 print(f"Avg reorder point: {results['inventory']['avg_reorder_point']} units")
 print(f"Avg EOQ: {results['inventory']['avg_eoq']} units")
-print(f"High risk items: {results['inventory']['high_risk_items']}")
+print(f"High risk item-store pairs (top third by zero-sales rate): {results['inventory']['high_risk_items']}")
 print("\nRun dashboard: streamlit run dashboard/app.py")

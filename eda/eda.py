@@ -27,14 +27,14 @@ def run_eda(df):
     print(f"Stores: {df['store_id'].nunique()}")
     print(f"Categories: {df['cat_id'].unique()}")
     print(f"\nNumerical summary:")
-    print(df[["sales", "sell_price", "lag_7", "rolling_mean_7"]].describe().round(3).to_string())
+    print(df[["sales", "sell_price", "lag_35", "rolling_mean_7"]].describe().round(3).to_string())
     print(f"\nMissing values:")
     print(df.isnull().sum()[df.isnull().sum() > 0].to_string())
     print(f"\nZero sales: {(df['sales']==0).mean()*100:.1f}%")
     print(f"Sales skewness: {df['sales'].skew():.3f}")
     print(f"Sales kurtosis: {df['sales'].kurtosis():.3f}")
 
-    for col in ["sales", "sell_price", "lag_7", "rolling_mean_7", "rolling_mean_28"]:
+    for col in ["sales", "sell_price", "lag_35", "rolling_mean_7", "rolling_mean_28"]:
         s = df[col].dropna()
         print(f"\n{col}: mean={s.mean():.3f}, median={s.median():.3f}, std={s.std():.3f}, "
               f"min={s.min():.3f}, max={s.max():.3f}, skew={s.skew():.3f}")
@@ -103,7 +103,7 @@ def run_eda(df):
                      trendline="ols")
     save(fig, "eda_price_elasticity")
 
-    num_cols = ["sales", "sell_price", "lag_7", "lag_14", "rolling_mean_7",
+    num_cols = ["sales", "sell_price", "lag_35", "lag_42", "rolling_mean_7",
                 "rolling_mean_28", "dayofweek", "month"]
     corr = df[num_cols].corr()
     fig = px.imshow(corr, title="Feature Correlation Matrix",
